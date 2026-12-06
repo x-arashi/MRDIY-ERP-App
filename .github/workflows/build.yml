@@ -33,11 +33,11 @@ jobs:
       - name: Buat proyek Android
         run: |
           set -e
-          mkdir -p app/src/main/java/com/essmrdiy/app app/src/main/res/values app/src/main/res/mipmap-xxxhdpi app/src/main/res/raw app/src/main/assets
+          mkdir -p app/src/main/java/com/erpmrdiy/app app/src/main/res/values app/src/main/res/mipmap-xxxhdpi app/src/main/res/raw app/src/main/assets
           cp splash.jpg app/src/main/assets/splash.jpg
           cp icon.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           cp music.mp3 app/src/main/res/raw/music.mp3
-          cp MainActivity.java app/src/main/java/com/essmrdiy/app/MainActivity.java
+          cp MainActivity.java app/src/main/java/com/erpmrdiy/app/MainActivity.java
 
           cat > settings.gradle <<'EOF_0'
           pluginManagement {
@@ -75,11 +75,11 @@ jobs:
           }
 
           android {
-              namespace 'com.essmrdiy.app'
+              namespace 'com.erpmrdiy.app'
               compileSdk 34
 
               defaultConfig {
-                  applicationId 'com.essmrdiy.app'
+                  applicationId 'com.erpmrdiy.app'
                   minSdk 24
                   targetSdk 34
                   versionCode 2
