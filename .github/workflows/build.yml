@@ -1,1 +1,157 @@
+name: Build APK ESS MR DIY
 
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cek file pendukung
+        run: |
+          test -f splash.jpg || (echo "File splash.jpg belum diunggah ke repo" && exit 1)
+          test -f icon.png || (echo "File icon.png belum diunggah ke repo" && exit 1)
+          test -f music.mp3 || (echo "File music.mp3 belum diunggah ke repo" && exit 1)
+          test -f MainActivity.java || (echo "File MainActivity.java belum diunggah ke repo" && exit 1)
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Buat proyek Android
+        run: |
+          set -e
+          mkdir -p app/src/main/java/com/essmrdiy/app app/src/main/res/values app/src/main/res/mipmap-xxxhdpi app/src/main/res/raw app/src/main/assets
+          cp splash.jpg app/src/main/assets/splash.jpg
+          cp icon.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cp music.mp3 app/src/main/res/raw/music.mp3
+          cp MainActivity.java app/src/main/java/com/essmrdiy/app/MainActivity.java
+
+          cat > settings.gradle <<'EOF_0'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "EssMrDiy"
+          include ':app'
+          EOF_0
+
+          cat > build.gradle <<'EOF_1'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF_1
+
+          cat > gradle.properties <<'EOF_2'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=false
+          EOF_2
+
+          cat > app/build.gradle <<'EOF_3'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.essmrdiy.app'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.essmrdiy.app'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 2
+                  versionName '1.1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF_3
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+              <uses-feature android:name="android.hardware.location" android:required="false" />
+              <application
+                  android:label="ESS MR DIY"
+                  android:icon="@mipmap/ic_launcher"
+                  android:allowBackup="false"
+                  android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true"
+                  android:theme="@style/AppTheme">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF_4
+
+          cat > app/src/main/res/values/styles.xml <<'EOF_5'
+          <resources>
+              <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">#0A101C</item>
+                  <item name="android:statusBarColor">#8A4B08</item>
+              </style>
+          </resources>
+          EOF_5
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Simpan APK sebagai artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ESS-MR-DIY-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Buat rilis agar APK bisa diunduh langsung
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ESS MR DIY build ${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
