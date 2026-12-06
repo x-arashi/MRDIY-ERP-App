@@ -3,6 +3,8 @@ package com.erpmrdiy.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,8 +21,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
@@ -34,6 +40,7 @@ import android.webkit.DownloadListener;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -51,9 +58,14 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -69,7 +81,7 @@ public class MainActivity extends Activity {
     static final String DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     static final int DESKTOP_WIDTH = 1280;
-    static final String VERSION_NAME = "1.1.0";
+    static final String VERSION_NAME = "1.2.0";
     static final boolean MUSIC_LOOP = true;
     static final String PREFS_NAME = "erp";
     static final String KEY_ALIAS = "erp_login_key";
@@ -92,6 +104,30 @@ public class MainActivity extends Activity {
             "document.addEventListener('submit',function(e){grab(e.target);},true);" +
             "document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button,input[type=submit]'):null;" +
             "if(b&&b.form)grab(b.form);},true);})();";
+
+    // Skrip ekstraksi tabel web ke CSV atau HTML-Excel (.xls)
+    static final String EXPORT_JS =
+            "(function(fmt){" +
+            "var tables=document.querySelectorAll('table');" +
+            "if(!tables||tables.length===0){ErpBridge.onExportError('Tidak ada data tabel di halaman ini');return;}" +
+            "var target=tables[0],maxRows=0;" +
+            "for(var t=0;t<tables.length;t++){var rc=tables[t].rows?tables[t].rows.length:0;if(rc>maxRows){maxRows=rc;target=tables[t];}}" +
+            "if(fmt==='csv'){" +
+            "  var lines=[];" +
+            "  for(var i=0;i<target.rows.length;i++){" +
+            "    var row=target.rows[i],cols=[];" +
+            "    for(var j=0;j<row.cells.length;j++){" +
+            "      var txt=(row.cells[j].innerText||'').replace(/\\r?\\n|\\r/g,' ').trim().replace(/\"/g,'\"\"');" +
+            "      cols.push('\"'+txt+'\"');" +
+            "    }" +
+            "    lines.push(cols.join(','));" +
+            "  }" +
+            "  ErpBridge.saveExport('csv',lines.join('\\r\\n'));" +
+            "}else{" +
+            "  var html='<html><head><meta charset=\"UTF-8\"></head><body>'+target.outerHTML+'</body></html>';" +
+            "  ErpBridge.saveExport('xls',html);" +
+            "}" +
+            "})";
 
     private interface BioResult {
         void ok(Cipher c);
@@ -139,7 +175,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+
+        // Aktifkan akselerasi hardware penuh & mode layar penuh
+        getWindow().addFlags(
+                WindowManager.LayoutParams.FLAG_FULLSCREEN |
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        );
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams wlp = getWindow().getAttributes();
             wlp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -181,7 +222,7 @@ public class MainActivity extends Activity {
                 minElapsed = true;
                 tryHideSplash();
             }
-        }, 1800);
+        }, 1500);
 
         h.postDelayed(new Runnable() {
             @Override public void run() {
@@ -189,7 +230,7 @@ public class MainActivity extends Activity {
                 pageLoaded = true;
                 tryHideSplash();
             }
-        }, 7000);
+        }, 6000);
     }
 
     private View buildContent() {
@@ -239,6 +280,7 @@ public class MainActivity extends Activity {
         container.addView(progress, new LinearLayout.LayoutParams(MP, dp(3)));
 
         web = new WebView(this);
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         container.addView(web, new LinearLayout.LayoutParams(MP, 0, 1f));
         return container;
     }
@@ -258,6 +300,10 @@ public class MainActivity extends Activity {
         headerCard.setPadding(dp(16), dp(16), dp(16), dp(16));
         headerCard.setBackground(makeCardBg("#2A303E", "#3B4254", 20));
 
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
         ImageView logoView = new ImageView(this);
         logoView.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
         logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -268,6 +314,21 @@ public class MainActivity extends Activity {
             logoView.setImageBitmap(bmp);
         } catch (Exception ignored) {}
 
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView speedBadge = new TextView(this);
+        speedBadge.setText("\u26A1 4.0 GHz BOOST");
+        speedBadge.setTextColor(Color.parseColor("#6EE7B7"));
+        speedBadge.setTextSize(11f);
+        speedBadge.setTypeface(null, Typeface.BOLD);
+        speedBadge.setPadding(dp(10), dp(5), dp(10), dp(5));
+        speedBadge.setBackground(makeCardBg("#183A2E", "#2F7A5D", 12));
+
+        topRow.addView(logoView);
+        topRow.addView(spacer);
+        topRow.addView(speedBadge);
+
         TextView headerTitle = new TextView(this);
         headerTitle.setText("ERP MR DIY");
         headerTitle.setTextColor(Color.parseColor("#E6EAF2"));
@@ -277,7 +338,7 @@ public class MainActivity extends Activity {
         titleLp.topMargin = dp(12);
         headerTitle.setLayoutParams(titleLp);
 
-        headerCard.addView(logoView);
+        headerCard.addView(topRow);
         headerCard.addView(headerTitle);
         root.addView(headerCard);
 
@@ -329,6 +390,36 @@ public class MainActivity extends Activity {
 
         root.addView(quickGroup);
 
+        // ===== BAGIAN DOWNLOAD / EXPORT DATA =====
+        root.addView(makeSectionLabel("EXPORT & DOWNLOAD"));
+        LinearLayout exportGroup = new LinearLayout(this);
+        exportGroup.setOrientation(LinearLayout.VERTICAL);
+        exportGroup.setPadding(dp(10), dp(10), dp(10), dp(10));
+        exportGroup.setBackground(makeCardBg("#242936", "#323848", 18));
+
+        exportGroup.addView(makeMenuRow("\uD83D\uDCC4", "Download to CSV", "#263849", "#3B5B7A", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                exportTable("csv");
+            }
+        }));
+
+        exportGroup.addView(makeMenuRow("\uD83D\uDCCA", "Download to Excel", "#1F3D31", "#336B55", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                exportTable("xls");
+            }
+        }));
+
+        exportGroup.addView(makeMenuRow("\uD83D\uDCD1", "Download to PDF", "#452B36", "#78465B", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                exportToPdf();
+            }
+        }));
+
+        root.addView(exportGroup);
+
         root.addView(makeSectionLabel("UTILITAS"));
         LinearLayout utilGroup = new LinearLayout(this);
         utilGroup.setOrientation(LinearLayout.VERTICAL);
@@ -376,7 +467,7 @@ public class MainActivity extends Activity {
         root.addView(utilGroup);
 
         TextView ver = new TextView(this);
-        ver.setText("Versi " + VERSION_NAME);
+        ver.setText("Versi " + VERSION_NAME + " \u2022 4.0 GHz Engine");
         ver.setTextColor(Color.parseColor("#9AA3B5"));
         ver.setTextSize(12f);
         ver.setGravity(Gravity.CENTER);
@@ -446,7 +537,7 @@ public class MainActivity extends Activity {
     private void tryHideSplash() {
         if (splashGone || !minElapsed || !pageLoaded || splash == null) return;
         splashGone = true;
-        splash.animate().alpha(0f).setDuration(300).withEndAction(new Runnable() {
+        splash.animate().alpha(0f).setDuration(250).withEndAction(new Runnable() {
             @Override public void run() {
                 splash.setVisibility(View.GONE);
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -462,6 +553,12 @@ public class MainActivity extends Activity {
         s.setGeolocationEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        if (Build.VERSION.SDK_INT >= 26) {
+            s.setSafeBrowsingEnabled(false);
+        }
         defaultUA = s.getUserAgentString();
         applyMode();
 
@@ -475,8 +572,36 @@ public class MainActivity extends Activity {
             @Override
             public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception ignored) {}
+                    if (url.startsWith("blob:")) {
+                        String js = "fetch('" + url + "').then(r=>r.blob()).then(b=>{var rd=new FileReader();" +
+                                "rd.onloadend=function(){ErpBridge.saveBase64File(rd.result,'" +
+                                URLUtil.guessFileName(url, cd, mime) + "');};rd.readAsDataURL(b);});";
+                        web.evaluateJavascript(js, null);
+                        return;
+                    }
+                    if (url.startsWith("data:")) {
+                        saveBase64ToDownloads(url, URLUtil.guessFileName(url, cd, mime));
+                        return;
+                    }
+                    DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                    String filename = URLUtil.guessFileName(url, cd, mime);
+                    String cookies = CookieManager.getInstance().getCookie(url);
+                    if (cookies != null) req.addRequestHeader("Cookie", cookies);
+                    req.addRequestHeader("User-Agent", ua);
+                    req.setTitle(filename);
+                    req.setDescription("Mengunduh file dari ERP MR DIY...");
+                    req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
+                    DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                    if (dm != null) {
+                        dm.enqueue(req);
+                        toast("Mengunduh " + filename + " ke folder Downloads");
+                    }
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                    } catch (Exception ignored) {}
+                }
             }
         });
 
@@ -582,6 +707,58 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    // ===== FUNGSI EXPORT CSV, EXCEL & PDF =====
+    private void exportTable(String ext) {
+        if (web == null) return;
+        toast("Menyiapkan file " + ext.toUpperCase() + "...");
+        web.evaluateJavascript(EXPORT_JS + "('" + ext + "');", null);
+    }
+
+    private void exportToPdf() {
+        if (web == null) return;
+        try {
+            PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+            if (printManager == null) {
+                toast("Layanan cetak PDF tidak tersedia");
+                return;
+            }
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
+            String jobName = "ERP_MRDIY_" + stamp;
+            PrintDocumentAdapter printAdapter = web.createPrintDocumentAdapter(jobName);
+            printManager.print(jobName, printAdapter, new PrintAttributes.Builder().build());
+            toast("Pilih 'Simpan sebagai PDF' di menu cetak");
+        } catch (Exception e) {
+            toast("Gagal membuat PDF: " + e.getMessage());
+        }
+    }
+
+    private void writeToDownloads(String filename, byte[] bytes) {
+        try {
+            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!dir.exists()) dir.mkdirs();
+            File out = new File(dir, filename);
+            FileOutputStream fos = new FileOutputStream(out);
+            fos.write(bytes);
+            fos.flush();
+            fos.close();
+            toast("Tersimpan: Downloads/" + filename);
+        } catch (Exception e) {
+            toast("Gagal menyimpan file: " + e.getMessage());
+        }
+    }
+
+    private void saveBase64ToDownloads(String dataUrl, String filename) {
+        try {
+            int comma = dataUrl.indexOf(',');
+            if (comma < 0) return;
+            String base64 = dataUrl.substring(comma + 1);
+            byte[] data = Base64.decode(base64, Base64.DEFAULT);
+            writeToDownloads(filename, data);
+        } catch (Exception e) {
+            toast("Gagal mengunduh data");
+        }
     }
 
     private void handleLoginPage(WebView v, String url) {
@@ -862,19 +1039,19 @@ public class MainActivity extends Activity {
         if (drawerOpen) return;
         drawerOpen = true;
         scrim.setVisibility(View.VISIBLE);
-        scrim.animate().alpha(1f).setDuration(200).start();
-        drawerView.animate().translationX(0f).setDuration(220).start();
+        scrim.animate().alpha(1f).setDuration(180).start();
+        drawerView.animate().translationX(0f).setDuration(200).start();
     }
 
     private void closeDrawer() {
         if (!drawerOpen) return;
         drawerOpen = false;
-        scrim.animate().alpha(0f).setDuration(180).withEndAction(new Runnable() {
+        scrim.animate().alpha(0f).setDuration(160).withEndAction(new Runnable() {
             @Override public void run() {
                 if (!drawerOpen) scrim.setVisibility(View.GONE);
             }
         }).start();
-        drawerView.animate().translationX(-dp(300)).setDuration(200).start();
+        drawerView.animate().translationX(-dp(300)).setDuration(180).start();
     }
 
     @Override
@@ -948,6 +1125,46 @@ public class MainActivity extends Activity {
                     if (!isAppHost(web.getUrl())) return;
                     pendingUser = user == null ? "" : user;
                     pendingPass = pass;
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveExport(final String ext, final String content) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
+                    String filename = "ERP_MRDIY_" + stamp + "." + ext;
+                    byte[] bytes;
+                    if ("csv".equalsIgnoreCase(ext)) {
+                        // Tambahkan UTF-8 BOM agar karakter rapi saat dibuka di Excel
+                        byte[] bom = new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+                        byte[] body = content.getBytes(StandardCharsets.UTF_8);
+                        bytes = new byte[bom.length + body.length];
+                        System.arraycopy(bom, 0, bytes, 0, bom.length);
+                        System.arraycopy(body, 0, bytes, bom.length, body.length);
+                    } else {
+                        bytes = content.getBytes(StandardCharsets.UTF_8);
+                    }
+                    writeToDownloads(filename, bytes);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveBase64File(final String dataUrl, final String filename) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    saveBase64ToDownloads(dataUrl, filename);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void onExportError(final String msg) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    toast(msg);
                 }
             });
         }
