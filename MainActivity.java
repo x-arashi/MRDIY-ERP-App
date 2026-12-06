@@ -71,7 +71,8 @@ public class MainActivity extends Activity {
     static final int DESKTOP_WIDTH = 1280;
     static final String VERSION_NAME = "1.1.0";
     static final boolean MUSIC_LOOP = true;
-    static final String KEY_ALIAS = "ess_login_key";
+    static final String PREFS_NAME = "erp";
+    static final String KEY_ALIAS = "erp_login_key";
     static final String TRANSFORMATION = "AES/GCM/NoPadding";
     // ===========================
 
@@ -82,12 +83,12 @@ public class MainActivity extends Activity {
     static final int REQ_MEDIA = 3;
 
     static final String HOOK_JS =
-            "(function(){if(window.__essHook)return;window.__essHook=true;" +
+            "(function(){if(window.__erpHook)return;window.__erpHook=true;" +
             "function grab(f){try{var p=f&&f.querySelector?f.querySelector('input[type=password]'):null;" +
             "if(!p||!p.value)return;var u='';var ins=f.querySelectorAll('input');" +
             "for(var i=0;i<ins.length;i++){var t=(ins[i].type||'text').toLowerCase();" +
             "if(ins[i]===p)break;if(t==='text'||t==='email'||t==='tel'||t==='number')u=ins[i].value;}" +
-            "EssBridge.onLogin(u,p.value);}catch(x){}}" +
+            "ErpBridge.onLogin(u,p.value);}catch(x){}}" +
             "document.addEventListener('submit',function(e){grab(e.target);},true);" +
             "document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button,input[type=submit]'):null;" +
             "if(b&&b.form)grab(b.form);},true);})();";
@@ -128,7 +129,7 @@ public class MainActivity extends Activity {
     }
 
     private SharedPreferences prefs() {
-        return getSharedPreferences("ess", MODE_PRIVATE);
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
     }
 
     private void toast(String s) {
@@ -212,7 +213,7 @@ public class MainActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText("ESS MR DIY");
+        title.setText("ERP MR DIY");
         title.setTextColor(Color.WHITE);
         title.setTextSize(17f);
         title.setTypeface(null, Typeface.BOLD);
@@ -268,7 +269,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
 
         TextView headerTitle = new TextView(this);
-        headerTitle.setText("Kontrol cepat");
+        headerTitle.setText("ERP MR DIY");
         headerTitle.setTextColor(Color.parseColor("#E6EAF2"));
         headerTitle.setTextSize(16f);
         headerTitle.setTypeface(null, Typeface.BOLD);
@@ -359,7 +360,7 @@ public class MainActivity extends Activity {
                 closeDrawer();
                 Intent send = new Intent(Intent.ACTION_SEND);
                 send.setType("text/plain");
-                send.putExtra(Intent.EXTRA_TEXT, "ESS MR DIY: " + START_URL);
+                send.putExtra(Intent.EXTRA_TEXT, "ERP MR DIY: " + START_URL);
                 startActivity(Intent.createChooser(send, "Bagikan"));
             }
         }));
@@ -468,7 +469,7 @@ public class MainActivity extends Activity {
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, true);
 
-        web.addJavascriptInterface(new Bridge(), "EssBridge");
+        web.addJavascriptInterface(new Bridge(), "ErpBridge");
 
         web.setDownloadListener(new DownloadListener() {
             @Override
@@ -746,7 +747,7 @@ public class MainActivity extends Activity {
     private void authenticate(Cipher cipher, String subtitle, final BioResult callback) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
         BiometricPrompt.Builder pb = new BiometricPrompt.Builder(this)
-                .setTitle("ESS MR DIY")
+                .setTitle("ERP MR DIY")
                 .setSubtitle(subtitle)
                 .setNegativeButton("Batal", getMainExecutor(), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {}
