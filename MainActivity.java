@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
     static final String DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     static final int DESKTOP_WIDTH = 1280;
-    static final String VERSION_NAME = "1.3.0";
+    static final String VERSION_NAME = "1.5.0";
     static final boolean MUSIC_LOOP = true;
     static final String PREFS_NAME = "erp";
     static final String KEY_ALIAS = "erp_login_key";
@@ -105,158 +105,219 @@ public class MainActivity extends Activity {
             "document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button,input[type=submit]'):null;" +
             "if(b&&b.form)grab(b.form);},true);})();";
 
-    // Skrip cerdas: Ambil Header Kolom + Loop semua halaman pagination (1 of N pages) + Format Data to Column
+    static final String TABLE_CORE_JS =
+            "function clean(s){return (s||'').replace(/\\u00a0/g,' ').replace(/\\r?\\n|\\r/g,' ').replace(/\\s+/g,' ').trim();}" +
+            "function isVisible(el){" +
+            "  if(!el)return false;" +
+            "  var st=window.getComputedStyle(el);" +
+            "  if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0)return false;" +
+            "  var r=el.getBoundingClientRect();" +
+            "  return r.width>0 && r.height>0;" +
+            "}" +
+            "function findDataTable(){" +
+            "  var best=null,maxScore=0;" +
+            "  var tbs=document.querySelectorAll('table');" +
+            "  for(var i=0;i<tbs.length;i++){" +
+            "    var tb=tbs[i];" +
+            "    if(!isVisible(tb))continue;" +
+            "    var rows=tb.querySelectorAll('tr');" +
+            "    var valid=0;" +
+            "    for(var r=0;r<rows.length;r++){" +
+            "      if(rows[r].querySelector('table'))continue;" +
+            "      var cells=rows[r].children;" +
+            "      if(cells.length>=2){" +
+            "        var txt=clean(rows[r].innerText);" +
+            "        if(!/of\\s+\\d+\\s+pages/i.test(txt))valid++;" +
+            "      }" +
+            "    }" +
+            "    if(valid>maxScore){maxScore=valid;best=tb;}" +
+            "  }" +
+            "  return best;" +
+            "}" +
+            "function getHeaders(dataTb){" +
+            "  if(!dataTb)return [];" +
+            "  var ths=dataTb.querySelectorAll('thead th, thead td, tr th');" +
+            "  if(ths.length>=2){" +
+            "    var h=[];" +
+            "    for(var i=0;i<ths.length;i++){var t=clean(ths[i].innerText);if(t)h.push(t);}" +
+            "    if(h.length>=2)return h;" +
+            "  }" +
+            "  var sampleRow=null;" +
+            "  var dRows=dataTb.querySelectorAll('tr');" +
+            "  for(var r=0;r<dRows.length;r++){" +
+            "    if(!dRows[r].querySelector('table') && !dRows[r].querySelector('th') && dRows[r].children.length>=2){" +
+            "      var jt=clean(dRows[r].innerText);" +
+            "      if(!/of\\s+\\d+\\s+pages/i.test(jt)){sampleRow=dRows[r];break;}" +
+            "    }" +
+            "  }" +
+            "  var colCount=sampleRow?sampleRow.children.length:0;" +
+            "  var allTbs=Array.from(document.querySelectorAll('table'));" +
+            "  var idx=allTbs.indexOf(dataTb);" +
+            "  for(var i=idx-1;i>=Math.max(0,idx-6);i--){" +
+            "    var cand=allTbs[i];" +
+            "    if(!isVisible(cand))continue;" +
+            "    var cRows=cand.querySelectorAll('tr');" +
+            "    for(var r=cRows.length-1;r>=0;r--){" +
+            "      if(cRows[r].querySelector('table'))continue;" +
+            "      var cells=cRows[r].children;" +
+            "      if(colCount>0 && cells.length===colCount){" +
+            "        var arr=[],nonEmpty=0;" +
+            "        for(var c=0;c<cells.length;c++){var t=clean(cells[c].innerText);arr.push(t);if(t)nonEmpty++;}" +
+            "        if(nonEmpty>=2)return arr;" +
+            "      }" +
+            "    }" +
+            "  }" +
+            "  var fb=[];" +
+            "  for(var k=1;k<=Math.max(colCount,2);k++)fb.push('Kolom_'+k);" +
+            "  return fb;" +
+            "}" +
+            "function extractRows(dataTb, expectedCols){" +
+            "  var out=[];" +
+            "  if(!dataTb)return out;" +
+            "  var rows=dataTb.querySelectorAll('tr');" +
+            "  for(var r=0;r<rows.length;r++){" +
+            "    if(rows[r].querySelector('table'))continue;" +
+            "    if(rows[r].querySelector('th'))continue;" +
+            "    var cells=rows[r].children;" +
+            "    if(cells.length<2)continue;" +
+            "    if(expectedCols>0 && cells.length!==expectedCols)continue;" +
+            "    var rowArr=[],hasVal=false;" +
+            "    for(var c=0;c<cells.length;c++){" +
+            "      var v=clean(cells[c].innerText);" +
+            "      if(v)hasVal=true;" +
+            "      rowArr.push(v);" +
+            "    }" +
+            "    var joined=rowArr.join(' ');" +
+            "    if(/of\\s+\\d+\\s+pages/i.test(joined) || /^\\s*\\d+\\s+2\\s+3\\s+4/i.test(joined))continue;" +
+            "    if(hasVal)out.push(rowArr);" +
+            "  }" +
+            "  return out;" +
+            "}" +
+            "function getPageInfo(){" +
+            "  var txt=document.body?document.body.innerText:'';" +
+            "  var m=txt.match(/(\\d+)\\s+of\\s+(\\d+)\\s+pages/i)||txt.match(/Page\\s+(\\d+)\\s+of\\s+(\\d+)/i);" +
+            "  if(m)return {cur:parseInt(m[1],10),total:parseInt(m[2],10)};" +
+            "  return {cur:1,total:1};" +
+            "}" +
+            "function clickPage(targetPage){" +
+            "  var candidates=document.querySelectorAll('a, button, input[type=button], td, span, div');" +
+            "  for(var i=0;i<candidates.length;i++){" +
+            "    var el=candidates[i];" +
+            "    if(!isVisible(el))continue;" +
+            "    if(el.children && el.children.length>2)continue;" +
+            "    var t=clean(el.innerText||el.value||'');" +
+            "    if(t===String(targetPage)){" +
+            "      var pageTxt=document.body.innerText||'';" +
+            "      if(/of\\s+\\d+\\s+pages/i.test(pageTxt)){el.click();return true;}" +
+            "    }" +
+            "  }" +
+            "  for(var i=0;i<candidates.length;i++){" +
+            "    var el=candidates[i];" +
+            "    if(!isVisible(el))continue;" +
+            "    var t=clean(el.innerText||el.value||'');" +
+            "    var title=(el.getAttribute('title')||el.getAttribute('alt')||el.getAttribute('aria-label')||'').toLowerCase();" +
+            "    if(t==='>' || t==='Next' || title.indexOf('next')!==-1){" +
+            "      if(!el.disabled && !/disabled/i.test(el.className||'')){el.click();return true;}" +
+            "    }" +
+            "  }" +
+            "  return false;" +
+            "}" +
+            "async function collectAllPages(onProg){" +
+            "  var firstTb=findDataTable();" +
+            "  if(!firstTb)return null;" +
+            "  var headers=getHeaders(firstTb);" +
+            "  var expectedCols=headers.length;" +
+            "  var allRows=[];" +
+            "  var seenSig={};" +
+            "  var initInfo=getPageInfo();" +
+            "  var totalPages=Math.min(Math.max(initInfo.total,1),500);" +
+            "  for(var p=1;p<=totalPages;p++){" +
+            "    if(p>1){" +
+            "      var prevSig=allRows.length>0?allRows[allRows.length-1].join('|'):'';" +
+            "      var moved=clickPage(p);" +
+            "      if(!moved)break;" +
+            "      var changed=false;" +
+            "      for(var w=0;w<60;w++){" +
+            "        await new Promise(res=>setTimeout(res,250));" +
+            "        var nowInfo=getPageInfo();" +
+            "        var nowTb=findDataTable();" +
+            "        var nowRows=extractRows(nowTb, expectedCols);" +
+            "        var nowLast=nowRows.length>0?nowRows[nowRows.length-1].join('|'):'';" +
+            "        if(nowInfo.cur===p || (nowLast && nowLast!==prevSig)){changed=true;break;}" +
+            "      }" +
+            "      if(!changed)break;" +
+            "    }" +
+            "    var curInfo=getPageInfo();" +
+            "    if(onProg)onProg('Memproses halaman '+(curInfo.cur||p)+' dari '+totalPages+'...');" +
+            "    var tb=findDataTable();" +
+            "    var pageRows=extractRows(tb, expectedCols);" +
+            "    for(var r=0;r<pageRows.length;r++){" +
+            "      var sig=pageRows[r].join('|');" +
+            "      if(!seenSig[sig]){seenSig[sig]=true;allRows.push(pageRows[r]);}" +
+            "    }" +
+            "  }" +
+            "  return {headers:headers,rows:allRows};" +
+            "}";
+
+    // Fitur khusus: menyatukan semua halaman pagination ke dalam 1 halaman di webview
+    static final String MERGE_TO_ONE_PAGE_JS =
+            "(async function(){" +
+            "  if(window.__erpMerging){ErpBridge.onExportError('Sedang menyatukan halaman...');return;}" +
+            "  window.__erpMerging=true;" +
+            "  try{" +
+            TABLE_CORE_JS +
+            "    var res=await collectAllPages(function(m){ErpBridge.onExportProgress(m);});" +
+            "    if(!res || res.rows.length===0){ErpBridge.onExportError('Tidak ada data untuk disatukan');window.__erpMerging=false;return;}" +
+            "    var tb=findDataTable();" +
+            "    if(!tb){ErpBridge.onExportError('Tabel target tidak ditemukan');window.__erpMerging=false;return;}" +
+            "    var tbody=tb.querySelector('tbody')||tb;" +
+            "    var oldRows=Array.from(tbody.querySelectorAll('tr'));" +
+            "    for(var i=0;i<oldRows.length;i++){" +
+            "      if(!oldRows[i].querySelector('table') && !oldRows[i].querySelector('th'))oldRows[i].remove();" +
+            "    }" +
+            "    for(var r=0;r<res.rows.length;r++){" +
+            "      var tr=document.createElement('tr');" +
+            "      for(var c=0;c<res.rows[r].length;c++){" +
+            "        var td=document.createElement('td');" +
+            "        td.textContent=res.rows[r][c];" +
+            "        td.style.padding='6px 8px';" +
+            "        td.style.borderBottom='1px solid #e5e7eb';" +
+            "        tr.appendChild(td);" +
+            "      }" +
+            "      tbody.appendChild(tr);" +
+            "    }" +
+            "    var allNodes=document.querySelectorAll('div, span, td, p, a');" +
+            "    for(var i=0;i<allNodes.length;i++){" +
+            "      var el=allNodes[i];" +
+            "      if(el.children && el.children.length>4)continue;" +
+            "      var tx=clean(el.innerText||'');" +
+            "      if(/\\d+\\s+of\\s+\\d+\\s+pages/i.test(tx) && tx.length<80){" +
+            "        el.textContent='1 of 1 pages ('+res.rows.length+' items - digabung)';" +
+            "      }" +
+            "    }" +
+            "    ErpBridge.onExportProgress('Berhasil jadi 1 halaman ('+res.rows.length+' item)');" +
+            "  }catch(err){" +
+            "    ErpBridge.onExportError('Gagal menyatukan halaman: '+(err.message||err));" +
+            "  }finally{" +
+            "    window.__erpMerging=false;" +
+            "  }" +
+            "})";
+
     static final String EXPORT_ALL_PAGES_JS =
             "(async function(fmt){" +
             "  if(window.__erpExporting){ErpBridge.onExportError('Proses download sedang berjalan...');return;}" +
             "  window.__erpExporting=true;" +
             "  try{" +
-            "    function clean(s){return (s||'').replace(/\\u00a0/g,' ').replace(/\\r?\\n|\\r/g,' ').replace(/\\s+/g,' ').trim();}" +
-            "    function findDataTable(){" +
-            "      var best=null,maxScore=0;" +
-            "      var tbs=document.querySelectorAll('table');" +
-            "      for(var i=0;i<tbs.length;i++){" +
-            "        var tb=tbs[i];" +
-            "        if(tb.offsetParent===null)continue;" +
-            "        var rows=tb.querySelectorAll('tr');" +
-            "        var valid=0;" +
-            "        for(var r=0;r<rows.length;r++){" +
-            "          if(rows[r].querySelector('table'))continue;" +
-            "          var cells=rows[r].children;" +
-            "          if(cells.length>=3)valid++;" +
-            "        }" +
-            "        if(valid>maxScore){maxScore=valid;best=tb;}" +
-            "      }" +
-            "      return best;" +
-            "    }" +
-            "    function getHeaders(dataTb){" +
-            "      if(!dataTb)return [];" +
-            "      var ths=dataTb.querySelectorAll('thead th, thead td, tr th');" +
-            "      if(ths.length>=3){" +
-            "        var h=[];for(var i=0;i<ths.length;i++)h.push(clean(ths[i].innerText));" +
-            "        return h;" +
-            "      }" +
-            "      var sampleRow=null;" +
-            "      var dRows=dataTb.querySelectorAll('tr');" +
-            "      for(var r=0;r<dRows.length;r++){if(!dRows[r].querySelector('table')&&dRows[r].children.length>=3){sampleRow=dRows[r];break;}}" +
-            "      var colCount=sampleRow?sampleRow.children.length:0;" +
-            "      var allTbs=Array.from(document.querySelectorAll('table'));" +
-            "      var idx=allTbs.indexOf(dataTb);" +
-            "      for(var i=idx-1;i>=Math.max(0,idx-6);i--){" +
-            "        var cand=allTbs[i];" +
-            "        if(cand.offsetParent===null)continue;" +
-            "        var cRows=cand.querySelectorAll('tr');" +
-            "        for(var r=cRows.length-1;r>=0;r--){" +
-            "          if(cRows[r].querySelector('table'))continue;" +
-            "          var cells=cRows[r].children;" +
-            "          if(colCount>0 && cells.length===colCount){" +
-            "            var arr=[],nonEmpty=0;" +
-            "            for(var c=0;c<cells.length;c++){var t=clean(cells[c].innerText);arr.push(t);if(t)nonEmpty++;}" +
-            "            if(nonEmpty>=2)return arr;" +
-            "          }" +
-            "        }" +
-            "      }" +
-            "      var fallback=[];" +
-            "      for(var k=1;k<=colCount;k++)fallback.push('Kolom_'+k);" +
-            "      return fallback;" +
-            "    }" +
-            "    function extractRows(dataTb, expectedCols){" +
-            "      var out=[];" +
-            "      if(!dataTb)return out;" +
-            "      var rows=dataTb.querySelectorAll('tr');" +
-            "      for(var r=0;r<rows.length;r++){" +
-            "        if(rows[r].querySelector('table'))continue;" +
-            "        if(rows[r].querySelector('th'))continue;" +
-            "        var cells=rows[r].children;" +
-            "        if(cells.length<3)continue;" +
-            "        if(expectedCols>0 && cells.length!==expectedCols)continue;" +
-            "        var rowArr=[],hasVal=false;" +
-            "        for(var c=0;c<cells.length;c++){" +
-            "          var v=clean(cells[c].innerText);" +
-            "          if(v)hasVal=true;" +
-            "          rowArr.push(v);" +
-            "        }" +
-            "        var joined=rowArr.join(' ');" +
-            "        if(/of\\s+\\d+\\s+pages/i.test(joined))continue;" +
-            "        if(hasVal)out.push(rowArr);" +
-            "      }" +
-            "      return out;" +
-            "    }" +
-            "    function getPageInfo(){" +
-            "      var txt=document.body?document.body.innerText:'';" +
-            "      var m=txt.match(/Page\\s+(\\d+)\\s+of\\s+(\\d+)/i)||txt.match(/(\\d+)\\s+of\\s+(\\d+)\\s+pages/i);" +
-            "      if(m)return {cur:parseInt(m[1],10),total:parseInt(m[2],10)};" +
-            "      return {cur:1,total:1};" +
-            "    }" +
-            "    function clickNext(curPage){" +
-            "      var targetPage=curPage+1;" +
-            "      var links=document.querySelectorAll('a, button, input[type=button], td, span');" +
-            "      for(var i=0;i<links.length;i++){" +
-            "        var el=links[i];" +
-            "        if(el.offsetParent===null)continue;" +
-            "        var t=clean(el.innerText||el.value||'');" +
-            "        var alt=clean(el.getAttribute('alt')||el.getAttribute('title')||'');" +
-            "        if((t==='Next'||t==='>'||/next/i.test(alt)) && !el.disabled && !/disabled/i.test(el.className||'')){" +
-            "          el.click();return true;" +
-            "        }" +
-            "      }" +
-            "      for(var i=0;i<links.length;i++){" +
-            "        var el=links[i];" +
-            "        if(el.offsetParent===null)continue;" +
-            "        var t=clean(el.innerText||'');" +
-            "        if(t===String(targetPage) && (el.tagName==='A'||el.onclick||el.getAttribute('href'))){" +
-            "          el.click();return true;" +
-            "        }" +
-            "      }" +
-            "      var imgs=document.querySelectorAll('img');" +
-            "      for(var i=0;i<imgs.length;i++){" +
-            "        var im=imgs[i];" +
-            "        if(im.offsetParent===null)continue;" +
-            "        var info=(im.alt+' '+im.title+' '+im.src).toLowerCase();" +
-            "        if(info.indexOf('next')!==-1 && info.indexOf('disabled')===-1){" +
-            "          var clickable=im.closest('a,button,td')||im;" +
-            "          clickable.click();return true;" +
-            "        }" +
-            "      }" +
-            "      return false;" +
-            "    }" +
-            "    var firstTb=findDataTable();" +
-            "    if(!firstTb){ErpBridge.onExportError('Tidak ada data tabel di halaman ini');window.__erpExporting=false;return;}" +
-            "    var headers=getHeaders(firstTb);" +
-            "    var expectedCols=headers.length;" +
-            "    var allRows=[];" +
-            "    var seenSig={};" +
-            "    var info=getPageInfo();" +
-            "    var maxLoop=Math.min(Math.max(info.total,1),300);" +
-            "    for(var step=0;step<maxLoop;step++){" +
-            "      var curInfo=getPageInfo();" +
-            "      ErpBridge.onExportProgress('Mengambil halaman '+curInfo.cur+' dari '+curInfo.total+'...');" +
-            "      var tb=findDataTable();" +
-            "      var rows=extractRows(tb, expectedCols);" +
-            "      for(var r=0;r<rows.length;r++){" +
-            "        var sig=rows[r].join('|');" +
-            "        if(!seenSig[sig]){seenSig[sig]=true;allRows.push(rows[r]);}" +
-            "      }" +
-            "      if(curInfo.cur>=curInfo.total)break;" +
-            "      var prevFirst=rows.length>0?rows[0].join('|'):'';" +
-            "      var clicked=clickNext(curInfo.cur);" +
-            "      if(!clicked)break;" +
-            "      for(var w=0;w<40;w++){" +
-            "        await new Promise(res=>setTimeout(res,250));" +
-            "        var nowInfo=getPageInfo();" +
-            "        var nowTb=findDataTable();" +
-            "        var nowRows=extractRows(nowTb, expectedCols);" +
-            "        var nowFirst=nowRows.length>0?nowRows[0].join('|'):'';" +
-            "        if(nowInfo.cur>curInfo.cur || (nowFirst && nowFirst!==prevFirst))break;" +
-            "      }" +
-            "    }" +
-            "    if(allRows.length===0){ErpBridge.onExportError('Data tabel kosong');window.__erpExporting=false;return;}" +
+            TABLE_CORE_JS +
+            "    var res=await collectAllPages(function(m){ErpBridge.onExportProgress(m);});" +
+            "    if(!res || res.rows.length===0){ErpBridge.onExportError('Tidak ada baris data yang berhasil diambil');window.__erpExporting=false;return;}" +
+            "    var headers=res.headers, allRows=res.rows;" +
             "    if(fmt==='csv'){" +
             "      function escCsv(v){return '\"'+String(v||'').replace(/\"/g,'\"\"')+'\"';}" +
-            "      var lines=['sep=;'];" +
-            "      lines.push(headers.map(escCsv).join(';'));" +
-            "      for(var i=0;i<allRows.length;i++)lines.push(allRows[i].map(escCsv).join(';'));" +
-            "      ErpBridge.saveExport('csv', lines.join('\\r\\n'), allRows.length);" +
+            "      var csvLines=['sep=,'];" +
+            "      csvLines.push(headers.map(escCsv).join(','));" +
+            "      for(var i=0;i<allRows.length;i++)csvLines.push(allRows[i].map(escCsv).join(','));" +
+            "      ErpBridge.saveExport('csv', csvLines.join('\\r\\n'), allRows.length);" +
             "    }else{" +
             "      function escHtml(v){return String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}" +
             "      var sb=['<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\" xmlns=\"http://www.w3.org/TR/REC-html40\">'];" +
@@ -535,12 +596,18 @@ public class MainActivity extends Activity {
 
         root.addView(quickGroup);
 
-        // ===== BAGIAN DOWNLOAD / EXPORT DATA =====
         root.addView(makeSectionLabel("EXPORT & DOWNLOAD"));
         LinearLayout exportGroup = new LinearLayout(this);
         exportGroup.setOrientation(LinearLayout.VERTICAL);
         exportGroup.setPadding(dp(10), dp(10), dp(10), dp(10));
         exportGroup.setBackground(makeCardBg("#242936", "#323848", 18));
+
+        exportGroup.addView(makeMenuRow("\u26A1", "Satukan 1 Halaman", "#3B2F1A", "#8A6220", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                mergePaginationToOnePage();
+            }
+        }));
 
         exportGroup.addView(makeMenuRow("\uD83D\uDCC4", "Download to CSV", "#263849", "#3B5B7A", new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -854,7 +921,13 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ===== FUNGSI EXPORT CSV, EXCEL & PDF =====
+    // ===== FUNGSI SATUKAN 1 HALAMAN & EXPORT =====
+    private void mergePaginationToOnePage() {
+        if (web == null) return;
+        toast("Menyatukan semua halaman jadi 1 halaman...");
+        web.evaluateJavascript(MERGE_TO_ONE_PAGE_JS + "();", null);
+    }
+
     private void exportTable(String ext) {
         if (web == null) return;
         toast("Mengambil semua halaman data...");
