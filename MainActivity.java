@@ -1,4 +1,4 @@
-package com.essmrdiy.app;
+package com.erpmrdiy.app;
 
 import android.Manifest;
 import android.app.Activity;
