@@ -1,4 +1,4 @@
-name: Build APK ESS MR DIY
+name: Build APK ERP MR DIY
 
 on:
   workflow_dispatch:
@@ -54,7 +54,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "EssMrDiy"
+          rootProject.name = "ErpMrDiy"
           include ':app'
           EOF_0
 
@@ -111,7 +111,7 @@ jobs:
               <uses-feature android:name="android.hardware.camera" android:required="false" />
               <uses-feature android:name="android.hardware.location" android:required="false" />
               <application
-                  android:label="ESS MR DIY"
+                  android:label="ERP MR DIY"
                   android:icon="@mipmap/ic_launcher"
                   android:allowBackup="false"
                   android:usesCleartextTraffic="true"
@@ -146,12 +146,12 @@ jobs:
       - name: Simpan APK sebagai artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ESS-MR-DIY-apk
+          name: ERP-MR-DIY-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Buat rilis agar APK bisa diunduh langsung
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: ESS MR DIY build ${{ github.run_number }}
+          name: ERP MR DIY build ${{ github.run_number }}
           files: app/build/outputs/apk/debug/app-debug.apk
