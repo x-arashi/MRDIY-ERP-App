@@ -1,0 +1,954 @@
+package com.essmrdiy.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+public class MainActivity extends Activity {
+
+    // ===== PENGATURAN UTAMA =====
+    static final String START_URL = "https://iderp.mrdiy.com/LandingPage.aspx";
+    static final String PRIVACY_URL = "";
+    static final String CONTACT_EMAIL = "";
+    static final String DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    static final int DESKTOP_WIDTH = 1280;
+    static final String VERSION_NAME = "1.1.0";
+    static final boolean MUSIC_LOOP = true;
+    static final String KEY_ALIAS = "ess_login_key";
+    static final String TRANSFORMATION = "AES/GCM/NoPadding";
+    // ===========================
+
+    static final int MP = ViewGroup.LayoutParams.MATCH_PARENT;
+    static final int WC = ViewGroup.LayoutParams.WRAP_CONTENT;
+    static final int REQ_FILE = 1;
+    static final int REQ_GEO = 2;
+    static final int REQ_MEDIA = 3;
+
+    static final String HOOK_JS =
+            "(function(){if(window.__essHook)return;window.__essHook=true;" +
+            "function grab(f){try{var p=f&&f.querySelector?f.querySelector('input[type=password]'):null;" +
+            "if(!p||!p.value)return;var u='';var ins=f.querySelectorAll('input');" +
+            "for(var i=0;i<ins.length;i++){var t=(ins[i].type||'text').toLowerCase();" +
+            "if(ins[i]===p)break;if(t==='text'||t==='email'||t==='tel'||t==='number')u=ins[i].value;}" +
+            "EssBridge.onLogin(u,p.value);}catch(x){}}" +
+            "document.addEventListener('submit',function(e){grab(e.target);},true);" +
+            "document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button,input[type=submit]'):null;" +
+            "if(b&&b.form)grab(b.form);},true);})();";
+
+    private interface BioResult {
+        void ok(Cipher c);
+    }
+
+    private WebView web;
+    private ProgressBar progress;
+    private View scrim;
+    private View drawerView;
+    private ImageView splash;
+    private TextView modeItem;
+    private TextView musicItem;
+    private MediaPlayer music;
+
+    private boolean drawerOpen = false;
+    private boolean desktop = false;
+    private boolean musicOn = true;
+    private boolean minElapsed = false;
+    private boolean pageLoaded = false;
+    private boolean splashGone = false;
+    private boolean autoPromptDone = false;
+    private String defaultUA;
+    private String pendingUser = "";
+    private String pendingPass = "";
+
+    private ValueCallback<Uri[]> fileCb;
+    private GeolocationPermissions.Callback geoCb;
+    private String geoOrigin;
+    private PermissionRequest mediaReq;
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences("ess", MODE_PRIVATE);
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams wlp = getWindow().getAttributes();
+            wlp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(wlp);
+        }
+
+        desktop = prefs().getBoolean("desktop", false);
+        musicOn = prefs().getBoolean("music", true);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#0A101C"));
+
+        root.addView(buildContent(), new FrameLayout.LayoutParams(MP, MP));
+
+        scrim = new View(this);
+        scrim.setBackgroundColor(Color.parseColor("#99000000"));
+        scrim.setAlpha(0f);
+        scrim.setVisibility(View.GONE);
+        scrim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeDrawer(); }
+        });
+        root.addView(scrim, new FrameLayout.LayoutParams(MP, MP));
+
+        drawerView = buildDrawer();
+        FrameLayout.LayoutParams drawerLp = new FrameLayout.LayoutParams(dp(300), MP);
+        drawerView.setTranslationX(-dp(300));
+        root.addView(drawerView, drawerLp);
+
+        splash = buildSplash();
+        root.addView(splash, new FrameLayout.LayoutParams(MP, MP));
+
+        setContentView(root);
+        setupWeb();
+        setupMusic();
+        web.loadUrl(START_URL);
+
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                minElapsed = true;
+                tryHideSplash();
+            }
+        }, 1800);
+
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                minElapsed = true;
+                pageLoaded = true;
+                tryHideSplash();
+            }
+        }, 7000);
+    }
+
+    private View buildContent() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(Color.parseColor("#8A4B08"));
+        topBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        TextView menuBtn = new TextView(this);
+        menuBtn.setText("\u2630");
+        menuBtn.setTextColor(Color.WHITE);
+        menuBtn.setTextSize(21f);
+        menuBtn.setGravity(Gravity.CENTER);
+        menuBtn.setClickable(true);
+        menuBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDrawer(); }
+        });
+
+        TextView title = new TextView(this);
+        title.setText("ESS MR DIY");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(17f);
+        title.setTypeface(null, Typeface.BOLD);
+
+        TextView reloadBtn = new TextView(this);
+        reloadBtn.setText("\u21BB");
+        reloadBtn.setTextColor(Color.WHITE);
+        reloadBtn.setTextSize(21f);
+        reloadBtn.setGravity(Gravity.CENTER);
+        reloadBtn.setClickable(true);
+        reloadBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { web.reload(); }
+        });
+
+        topBar.addView(menuBtn, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        topBar.addView(title, new LinearLayout.LayoutParams(0, WC, 1f));
+        topBar.addView(reloadBtn, new LinearLayout.LayoutParams(dp(48), dp(44)));
+        container.addView(topBar);
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setVisibility(View.GONE);
+        container.addView(progress, new LinearLayout.LayoutParams(MP, dp(3)));
+
+        web = new WebView(this);
+        container.addView(web, new LinearLayout.LayoutParams(MP, 0, 1f));
+        return container;
+    }
+
+    private View buildDrawer() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.parseColor("#1B1F2A"));
+        scroll.setClickable(true);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(24), dp(16), dp(22));
+
+        LinearLayout headerCard = new LinearLayout(this);
+        headerCard.setOrientation(LinearLayout.VERTICAL);
+        headerCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        headerCard.setBackground(makeCardBg("#2A303E", "#3B4254", 20));
+
+        ImageView logoView = new ImageView(this);
+        logoView.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
+        logoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        try {
+            InputStream in = getAssets().open("splash.jpg");
+            Bitmap bmp = BitmapFactory.decodeStream(in);
+            in.close();
+            logoView.setImageBitmap(bmp);
+        } catch (Exception ignored) {}
+
+        TextView headerTitle = new TextView(this);
+        headerTitle.setText("Kontrol cepat");
+        headerTitle.setTextColor(Color.parseColor("#E6EAF2"));
+        headerTitle.setTextSize(16f);
+        headerTitle.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(WC, WC);
+        titleLp.topMargin = dp(12);
+        headerTitle.setLayoutParams(titleLp);
+
+        headerCard.addView(logoView);
+        headerCard.addView(headerTitle);
+        root.addView(headerCard);
+
+        root.addView(makeSectionLabel("TINDAKAN CEPAT"));
+        LinearLayout quickGroup = new LinearLayout(this);
+        quickGroup.setOrientation(LinearLayout.VERTICAL);
+        quickGroup.setPadding(dp(10), dp(10), dp(10), dp(10));
+        quickGroup.setBackground(makeCardBg("#242936", "#323848", 18));
+
+        quickGroup.addView(makeMenuRow("\u2302", "Beranda", "#2E3444", "#464F66", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                web.loadUrl(START_URL);
+            }
+        }));
+
+        modeItem = makeMenuRow("", "", "#254636", "#3B7A57", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleMode(); }
+        });
+        updateModeItem();
+        quickGroup.addView(modeItem);
+
+        quickGroup.addView(makeMenuRow("\u21BB", "Muat Ulang", "#2E3444", "#464F66", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                web.reload();
+            }
+        }));
+
+        musicItem = makeMenuRow("", "", "#254636", "#3B7A57", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleMusic(); }
+        });
+        updateMusicItem();
+        quickGroup.addView(musicItem);
+
+        quickGroup.addView(makeMenuRow("\uD83D\uDD10", "Login Sidik Jari", "#2E3444", "#464F66", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                loginWithFingerprint();
+            }
+        }));
+
+        quickGroup.addView(makeMenuRow("\uD83D\uDDD1", "Hapus Login Tersimpan", "#2E3444", "#464F66", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                clearSaved(true);
+            }
+        }));
+
+        root.addView(quickGroup);
+
+        root.addView(makeSectionLabel("UTILITAS"));
+        LinearLayout utilGroup = new LinearLayout(this);
+        utilGroup.setOrientation(LinearLayout.VERTICAL);
+        utilGroup.setPadding(dp(10), dp(10), dp(10), dp(10));
+        utilGroup.setBackground(makeCardBg("#242936", "#323848", 18));
+
+        if (!PRIVACY_URL.isEmpty()) {
+            utilGroup.addView(makeMenuRow("\uD83D\uDD12", "Kebijakan Privasi", "#2E3444", "#464F66", new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    closeDrawer();
+                    web.loadUrl(PRIVACY_URL);
+                }
+            }));
+        }
+
+        if (!CONTACT_EMAIL.isEmpty()) {
+            utilGroup.addView(makeMenuRow("\u2709", "Hubungi Kami", "#2E3444", "#464F66", new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    closeDrawer();
+                    try {
+                        startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + CONTACT_EMAIL)));
+                    } catch (Exception ignored) {}
+                }
+            }));
+        }
+
+        utilGroup.addView(makeMenuRow("\u21AA", "Bagikan Aplikasi", "#2E3444", "#464F66", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeDrawer();
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, "ESS MR DIY: " + START_URL);
+                startActivity(Intent.createChooser(send, "Bagikan"));
+            }
+        }));
+
+        TextView exitBtn = makeMenuRow("\u21E5", "Keluar dari Aplikasi", "#4A2730", "#7A3B4B", new View.OnClickListener() {
+            @Override public void onClick(View v) { finishAffinity(); }
+        });
+        LinearLayout.LayoutParams exitLp = (LinearLayout.LayoutParams) exitBtn.getLayoutParams();
+        exitLp.topMargin = dp(6);
+        exitBtn.setLayoutParams(exitLp);
+        utilGroup.addView(exitBtn);
+
+        root.addView(utilGroup);
+
+        TextView ver = new TextView(this);
+        ver.setText("Versi " + VERSION_NAME);
+        ver.setTextColor(Color.parseColor("#9AA3B5"));
+        ver.setTextSize(12f);
+        ver.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(MP, WC);
+        verLp.topMargin = dp(18);
+        ver.setLayoutParams(verLp);
+        root.addView(ver);
+
+        scroll.addView(root);
+        return scroll;
+    }
+
+    private TextView makeSectionLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor("#8D96A8"));
+        tv.setTextSize(11f);
+        tv.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MP, WC);
+        lp.topMargin = dp(16);
+        lp.bottomMargin = dp(8);
+        lp.leftMargin = dp(4);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private TextView makeMenuRow(String icon, String label, String fillHex, String strokeHex, View.OnClickListener listener) {
+        TextView row = new TextView(this);
+        row.setText(icon + "    " + label);
+        row.setTextColor(Color.parseColor("#F3F6FA"));
+        row.setTextSize(14f);
+        row.setTypeface(null, Typeface.BOLD);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(13), dp(14), dp(13));
+        row.setBackground(makeCardBg(fillHex, strokeHex, 14));
+        row.setClickable(true);
+        row.setOnClickListener(listener);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MP, WC);
+        lp.bottomMargin = dp(6);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    private GradientDrawable makeCardBg(String fillHex, String strokeHex, int radiusDp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(Color.parseColor(fillHex));
+        gd.setStroke(dp(1), Color.parseColor(strokeHex));
+        gd.setCornerRadius(dp(radiusDp));
+        return gd;
+    }
+
+    private ImageView buildSplash() {
+        ImageView iv = new ImageView(this);
+        iv.setBackgroundColor(Color.parseColor("#0A101C"));
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setClickable(true);
+        try {
+            InputStream in = getAssets().open("splash.jpg");
+            Bitmap bmp = BitmapFactory.decodeStream(in);
+            in.close();
+            iv.setImageBitmap(bmp);
+        } catch (Exception ignored) {}
+        return iv;
+    }
+
+    private void tryHideSplash() {
+        if (splashGone || !minElapsed || !pageLoaded || splash == null) return;
+        splashGone = true;
+        splash.animate().alpha(0f).setDuration(300).withEndAction(new Runnable() {
+            @Override public void run() {
+                splash.setVisibility(View.GONE);
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            }
+        }).start();
+    }
+
+    private void setupWeb() {
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setGeolocationEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        defaultUA = s.getUserAgentString();
+        applyMode();
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(web, true);
+
+        web.addJavascriptInterface(new Bridge(), "EssBridge");
+
+        web.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) {}
+            }
+        });
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String u = request.getUrl().toString();
+                if (u.startsWith("http://") || u.startsWith("https://")) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
+                    return true;
+                } catch (Exception e) {
+                    return false;
+                }
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap fav) {
+                progress.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                progress.setVisibility(View.GONE);
+                pageLoaded = true;
+                tryHideSplash();
+                handleLoginPage(view, url);
+                if (desktop) {
+                    view.evaluateJavascript(
+                            "(function(){var m=document.querySelector('meta[name=viewport]');" +
+                            "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
+                            "m.setAttribute('content','width=" + DESKTOP_WIDTH + "');})();", null);
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r.isForMainFrame()) {
+                    String html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+                            "<body style='font-family:sans-serif;background:#0A101C;color:#fff;text-align:center;padding-top:30vh'>" +
+                            "<h2>Tidak bisa terhubung</h2><p>Periksa koneksi internet Anda.</p>" +
+                            "<p><a style='color:#F5C518;font-size:18px' href='" + START_URL + "'>Coba lagi</a></p></body></html>";
+                    v.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+                }
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                progress.setVisibility(newProgress < 100 ? View.VISIBLE : View.GONE);
+                progress.setProgress(newProgress);
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                try {
+                    startActivityForResult(p.createIntent(), REQ_FILE);
+                } catch (Exception e) {
+                    fileCb = null;
+                    return false;
+                }
+                return true;
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                if (Build.VERSION.SDK_INT < 23 ||
+                        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    cb.invoke(origin, true, false);
+                } else {
+                    geoCb = cb;
+                    geoOrigin = origin;
+                    requestPermissions(new String[]{
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
+                }
+            }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest r) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        boolean wantsCam = false;
+                        for (String res : r.getResources()) {
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) wantsCam = true;
+                        }
+                        if (!wantsCam) {
+                            r.deny();
+                            return;
+                        }
+                        if (Build.VERSION.SDK_INT < 23 ||
+                                checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                        } else {
+                            mediaReq = r;
+                            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_MEDIA);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void handleLoginPage(WebView v, String url) {
+        if (!isAppHost(url) || !bioSupported()) return;
+        String lower = url == null ? "" : url.toLowerCase();
+        boolean onLogin = lower.contains("login") || lower.contains("landingpage");
+        if (!hasSaved() && !prefs().getBoolean("bio_declined", false)) {
+            v.evaluateJavascript(HOOK_JS, null);
+        }
+        if (!onLogin && !pendingPass.isEmpty()) {
+            promptEnable();
+        } else if (onLogin && hasSaved() && !autoPromptDone) {
+            autoPromptDone = true;
+            loginWithFingerprint();
+        }
+    }
+
+    private void fillLogin(String u, String p) {
+        String js = "(function(u,p){function setv(el,v){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');" +
+                "d.set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}" +
+                "var pw=document.querySelector('input[type=password]');if(!pw)return 'nopw';" +
+                "var scope=pw.form||document;var ins=scope.querySelectorAll('input');var user=null;" +
+                "for(var i=0;i<ins.length;i++){var t=(ins[i].type||'text').toLowerCase();" +
+                "if(ins[i]===pw)break;if(t==='text'||t==='email'||t==='tel'||t==='number')user=ins[i];}" +
+                "if(user)setv(user,u);setv(pw,p);" +
+                "setTimeout(function(){var f=pw.form||document;var b=f.querySelector('button[type=submit],input[type=submit],button');" +
+                "if(b){b.click();}else if(pw.form){pw.form.submit();}},300);return 'ok';})(" +
+                JSONObject.quote(u) + "," + JSONObject.quote(p) + ");";
+        web.evaluateJavascript(js, null);
+    }
+
+    private boolean bioSupported() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P;
+    }
+
+    private boolean hasSaved() {
+        SharedPreferences p = prefs();
+        return p.contains("cred_ct") && p.contains("cred_iv");
+    }
+
+    private void clearSaved(boolean showToast) {
+        prefs().edit().remove("cred_ct").remove("cred_iv").putBoolean("bio_declined", false).apply();
+        deleteKey();
+        if (showToast) toast("Login tersimpan dihapus");
+    }
+
+    private void deleteKey() {
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS);
+        } catch (Exception ignored) {}
+    }
+
+    private SecretKey getOrCreateKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias(KEY_ALIAS)) {
+            return ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
+        }
+        KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        KeyGenParameterSpec.Builder b = new KeyGenParameterSpec.Builder(
+                KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setUserAuthenticationRequired(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            b.setInvalidatedByBiometricEnrollment(true);
+        }
+        kg.init(b.build());
+        return kg.generateKey();
+    }
+
+    private void promptEnable() {
+        final String u = pendingUser;
+        final String p = pendingPass;
+        pendingUser = "";
+        pendingPass = "";
+        new AlertDialog.Builder(this)
+                .setTitle("Login dengan sidik jari?")
+                .setMessage("Simpan akun ini di HP (terenkripsi) supaya berikutnya cukup memakai sidik jari?")
+                .setPositiveButton("Aktifkan", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { enrollFingerprint(u, p); }
+                })
+                .setNegativeButton("Nanti", null)
+                .setNeutralButton("Jangan tanya lagi", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        prefs().edit().putBoolean("bio_declined", true).apply();
+                    }
+                })
+                .show();
+    }
+
+    private void enrollFingerprint(final String user, final String pass) {
+        if (!bioSupported()) {
+            toast("Sidik jari memerlukan Android 9 ke atas");
+            return;
+        }
+        try {
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+            authenticate(cipher, "Aktifkan login sidik jari", new BioResult() {
+                @Override public void ok(Cipher cc) {
+                    try {
+                        JSONObject obj = new JSONObject();
+                        obj.put("u", user == null ? "" : user);
+                        obj.put("p", pass);
+                        byte[] ct = cc.doFinal(obj.toString().getBytes(StandardCharsets.UTF_8));
+                        prefs().edit()
+                                .putString("cred_ct", Base64.encodeToString(ct, Base64.NO_WRAP))
+                                .putString("cred_iv", Base64.encodeToString(cc.getIV(), Base64.NO_WRAP))
+                                .putBoolean("bio_declined", false)
+                                .apply();
+                        toast("Login sidik jari aktif");
+                    } catch (Exception e) {
+                        toast("Gagal menyimpan login");
+                    }
+                }
+            });
+        } catch (KeyPermanentlyInvalidatedException e) {
+            deleteKey();
+            toast("Sidik jari di HP berubah. Login ulang lalu aktifkan lagi.");
+        } catch (Exception e) {
+            deleteKey();
+            toast("Sidik jari / kunci layar belum diatur di HP ini");
+        }
+    }
+
+    private void loginWithFingerprint() {
+        if (!bioSupported()) {
+            toast("Sidik jari memerlukan Android 9 ke atas");
+            return;
+        }
+        if (!hasSaved()) {
+            prefs().edit().putBoolean("bio_declined", false).apply();
+            toast("Login seperti biasa dulu, lalu pilih Aktifkan saat ditanya");
+            return;
+        }
+        try {
+            byte[] iv = Base64.decode(prefs().getString("cred_iv", ""), Base64.NO_WRAP);
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(128, iv));
+            authenticate(cipher, "Login dengan sidik jari", new BioResult() {
+                @Override public void ok(Cipher cc) {
+                    try {
+                        byte[] ct = Base64.decode(prefs().getString("cred_ct", ""), Base64.NO_WRAP);
+                        String plain = new String(cc.doFinal(ct), StandardCharsets.UTF_8);
+                        JSONObject obj = new JSONObject(plain);
+                        fillLogin(obj.optString("u", ""), obj.optString("p", ""));
+                    } catch (Exception e) {
+                        toast("Gagal membaca login tersimpan");
+                    }
+                }
+            });
+        } catch (KeyPermanentlyInvalidatedException e) {
+            clearSaved(false);
+            toast("Sidik jari di HP berubah. Login ulang lalu aktifkan lagi.");
+        } catch (Exception e) {
+            toast("Login sidik jari tidak tersedia");
+        }
+    }
+
+    private void authenticate(Cipher cipher, String subtitle, final BioResult callback) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
+        BiometricPrompt.Builder pb = new BiometricPrompt.Builder(this)
+                .setTitle("ESS MR DIY")
+                .setSubtitle(subtitle)
+                .setNegativeButton("Batal", getMainExecutor(), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {}
+                });
+        if (Build.VERSION.SDK_INT >= 30) {
+            pb.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
+        }
+        BiometricPrompt bp = pb.build();
+        bp.authenticate(
+                new BiometricPrompt.CryptoObject(cipher),
+                new CancellationSignal(),
+                getMainExecutor(),
+                new BiometricPrompt.AuthenticationCallback() {
+                    @Override
+                    public void onAuthenticationError(int errorCode, CharSequence errString) {
+                        if (errorCode != 5 && errorCode != 10) {
+                            toast(errString == null ? "Autentikasi dibatalkan" : errString.toString());
+                        }
+                    }
+
+                    @Override
+                    public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                        callback.ok(result.getCryptoObject().getCipher());
+                    }
+                });
+    }
+
+    private boolean isAppHost(String url) {
+        if (url == null || url.isEmpty()) return false;
+        String h1 = Uri.parse(url).getHost();
+        String h2 = Uri.parse(START_URL).getHost();
+        return h1 != null && h1.equalsIgnoreCase(h2);
+    }
+
+    private void toggleMode() {
+        desktop = !desktop;
+        prefs().edit().putBoolean("desktop", desktop).apply();
+        applyMode();
+        updateModeItem();
+        closeDrawer();
+        toast(desktop ? "Mode Web hidup" : "Mode Web mati");
+        web.reload();
+    }
+
+    private void applyMode() {
+        WebSettings s = web.getSettings();
+        if (desktop) {
+            s.setUserAgentString(DESKTOP_UA);
+            s.setUseWideViewPort(true);
+            s.setLoadWithOverviewMode(true);
+            s.setSupportZoom(true);
+            s.setBuiltInZoomControls(true);
+            s.setDisplayZoomControls(false);
+        } else {
+            s.setUserAgentString(defaultUA);
+            s.setUseWideViewPort(false);
+            s.setLoadWithOverviewMode(false);
+            s.setSupportZoom(false);
+            s.setBuiltInZoomControls(false);
+        }
+    }
+
+    private void updateModeItem() {
+        if (modeItem == null) return;
+        modeItem.setText("\uD83C\uDF10    Mode Web: " + (desktop ? "HIDUP" : "MATI"));
+        modeItem.setBackground(desktop
+                ? makeCardBg("#254636", "#3B7A57", 14)
+                : makeCardBg("#2E3444", "#464F66", 14));
+    }
+
+    private void setupMusic() {
+        try {
+            int resId = getResources().getIdentifier("music", "raw", getPackageName());
+            if (resId != 0) {
+                music = MediaPlayer.create(this, resId);
+                if (music != null) {
+                    music.setLooping(MUSIC_LOOP);
+                    music.setVolume(0.5f, 0.5f);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void toggleMusic() {
+        musicOn = !musicOn;
+        prefs().edit().putBoolean("music", musicOn).apply();
+        if (musicOn) startMusic(); else pauseMusic();
+        updateMusicItem();
+    }
+
+    private void startMusic() {
+        if (musicOn && music != null && !music.isPlaying()) {
+            music.start();
+        }
+    }
+
+    private void pauseMusic() {
+        if (music != null && music.isPlaying()) {
+            music.pause();
+        }
+    }
+
+    private void updateMusicItem() {
+        if (musicItem == null) return;
+        musicItem.setText("\u266B    Musik: " + (musicOn ? "HIDUP" : "MATI"));
+        musicItem.setBackground(musicOn
+                ? makeCardBg("#254636", "#3B7A57", 14)
+                : makeCardBg("#2E3444", "#464F66", 14));
+    }
+
+    private void openDrawer() {
+        if (drawerOpen) return;
+        drawerOpen = true;
+        scrim.setVisibility(View.VISIBLE);
+        scrim.animate().alpha(1f).setDuration(200).start();
+        drawerView.animate().translationX(0f).setDuration(220).start();
+    }
+
+    private void closeDrawer() {
+        if (!drawerOpen) return;
+        drawerOpen = false;
+        scrim.animate().alpha(0f).setDuration(180).withEndAction(new Runnable() {
+            @Override public void run() {
+                if (!drawerOpen) scrim.setVisibility(View.GONE);
+            }
+        }).start();
+        drawerView.animate().translationX(-dp(300)).setDuration(200).start();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE && fileCb != null) {
+            fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            fileCb = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        boolean ok = false;
+        for (int r : results) if (r == PackageManager.PERMISSION_GRANTED) ok = true;
+        if (code == REQ_GEO && geoCb != null) {
+            geoCb.invoke(geoOrigin, ok, false);
+            geoCb = null;
+        }
+        if (code == REQ_MEDIA && mediaReq != null) {
+            if (ok) mediaReq.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            else mediaReq.deny();
+            mediaReq = null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (drawerOpen) {
+            closeDrawer();
+        } else if (web != null && web.canGoBack()) {
+            web.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+        startMusic();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (web != null) web.onPause();
+        pauseMusic();
+        CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (music != null) {
+            music.release();
+            music = null;
+        }
+    }
+
+    public class Bridge {
+        @JavascriptInterface
+        public void onLogin(String user, String pass) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (pass == null || pass.isEmpty()) return;
+                    if (!bioSupported() || hasSaved()) return;
+                    if (prefs().getBoolean("bio_declined", false)) return;
+                    if (!isAppHost(web.getUrl())) return;
+                    pendingUser = user == null ? "" : user;
+                    pendingPass = pass;
+                }
+            });
+        }
+    }
+}
