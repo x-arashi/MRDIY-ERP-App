@@ -105,6 +105,166 @@ public class MainActivity extends Activity {
             "document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button,input[type=submit]'):null;" +
             "if(b&&b.form)grab(b.form);},true);})();";
 
+    // ===== FITUR CARI BANYAK (Stock Enquiry) =====
+    static final String MULTI_SEARCH_JS =
+            "(function () {\n" +
+            "if (window.__msLoaded) return;\n" +
+            "window.__msLoaded = true;\n" +
+            "var KEY = 'ms_state_v1', TIMEOUT = 7000, POLL = 250;\n" +
+            "var HEADS = ['Plu Code', 'Description', 'UOM', 'Balance', 'Commit In', 'Transit In', 'Order Quantity', 'Normal Level'];\n" +
+            "var B = window.ErpBridge, FOLLOW = Node.DOCUMENT_POSITION_FOLLOWING;\n" +
+            "var st = (function () { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } })() ||\n" +
+            "{ codes: [], i: 0, rows: [], heads: HEADS, running: false, phase: 'fill', pre: '', t0: 0, ts: 0, draft: '' };\n" +
+            "if (st.running && Date.now() - st.ts > 60000) st.running = false;\n" +
+            "function save() { st.ts = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }\n" +
+            "function txt(e) { return (e.textContent || '').replace(/\\s+/g, ' ').trim(); }\n" +
+            "function vis(e) { return !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length); }\n" +
+            "function norm(s) { return String(s).replace(/\\s/g, '').toLowerCase(); }\n" +
+            "function findInput() {\n" +
+            "var n = document.querySelectorAll('label,td,th,span,div,b,strong'), lab = null, i;\n" +
+            "for (i = 0; i < n.length; i++)\n" +
+            "if (n[i].children.length <= 1 && /^product code\\s*:?$/i.test(txt(n[i])) && vis(n[i])) { lab = n[i]; break; }\n" +
+            "if (!lab) return null;\n" +
+            "var inp = document.querySelectorAll('input');\n" +
+            "for (i = 0; i < inp.length; i++) {\n" +
+            "var t = (inp[i].type || 'text').toLowerCase();\n" +
+            "if ((t === 'text' || t === 'search') && !inp[i].readOnly && !inp[i].disabled && vis(inp[i]) &&\n" +
+            "(lab.compareDocumentPosition(inp[i]) & FOLLOW)) return inp[i];\n" +
+            "}\n" +
+            "return null;\n" +
+            "}\n" +
+            "function findBtn(inp) {\n" +
+            "var l = document.querySelectorAll('button,input[type=button],input[type=submit],a');\n" +
+            "for (var i = 0; i < l.length; i++) {\n" +
+            "var e = l[i], t = e.tagName === 'INPUT' ? e.value : txt(e);\n" +
+            "if (/^search$/i.test((t || '').trim()) && vis(e) && (inp.compareDocumentPosition(e) & FOLLOW)) return e;\n" +
+            "}\n" +
+            "return null;\n" +
+            "}\n" +
+            "function readRes() {\n" +
+            "var c = document.querySelectorAll('th,td'), h = null, i;\n" +
+            "for (i = 0; i < c.length; i++) if (/^plu code$/i.test(txt(c[i])) && vis(c[i])) { h = c[i]; break; }\n" +
+            "if (!h) return null;\n" +
+            "var hr = h.parentElement, heads = [].map.call(hr.children, txt), n = heads.length;\n" +
+            "var tb = hr.closest('table'), rows = document.querySelectorAll('tr'), seen = false;\n" +
+            "for (i = 0; i < rows.length; i++) {\n" +
+            "var r = rows[i];\n" +
+            "if (r === hr) { seen = true; continue; }\n" +
+            "if (!seen || r.querySelector('th')) continue;\n" +
+            "var t = r.children;\n" +
+            "if (t.length < 3 || /no records/i.test(txt(r))) continue;\n" +
+            "if (t.length === n || r.closest('table') === tb) return { heads: heads, vals: [].map.call(t, txt) };\n" +
+            "}\n" +
+            "return null;\n" +
+            "}\n" +
+            "function setVal(inp, v) {\n" +
+            "var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');\n" +
+            "d.set.call(inp, v);\n" +
+            "['input', 'change', 'keyup'].forEach(function (t) { inp.dispatchEvent(new Event(t, { bubbles: true })); });\n" +
+            "}\n" +
+            "function pad(a) { while (a.length < st.heads.length) a.push(''); return a; }\n" +
+            "function done(vals) { st.rows.push(vals); st.i++; st.phase = 'fill'; st.t0 = 0; save(); render(); setTimeout(step, 100); }\n" +
+            "function stop(msg) { st.running = false; save(); render(msg); }\n" +
+            "function step() {\n" +
+            "if (!st.running) return;\n" +
+            "if (st.i >= st.codes.length) { st.running = false; save(); return render('Selesai: ' + st.rows.length + ' kode'); }\n" +
+            "var code = st.codes[st.i];\n" +
+            "if (st.phase === 'fill') {\n" +
+            "var inp = findInput(), btn = inp && findBtn(inp);\n" +
+            "if (!btn) {\n" +
+            "if (!st.t0) { st.t0 = Date.now(); save(); }\n" +
+            "if (Date.now() - st.t0 > 15000) return stop('Kolom Product Code / tombol Search tidak ketemu. Buka menu Stock Enquiry dulu.');\n" +
+            "return setTimeout(step, 500);\n" +
+            "}\n" +
+            "var p = readRes(); st.pre = p ? p.vals.join('|') : '';\n" +
+            "st.phase = 'wait'; st.t0 = Date.now(); save();\n" +
+            "setVal(inp, code); btn.click(); render();\n" +
+            "return setTimeout(step, POLL);\n" +
+            "}\n" +
+            "var r = readRes();\n" +
+            "if (r && (norm(r.vals[0]) === norm(code) || r.vals.join('|') !== st.pre)) {\n" +
+            "if (r.heads.length) st.heads = r.heads;\n" +
+            "return done(pad(r.vals));\n" +
+            "}\n" +
+            "if (Date.now() - st.t0 > TIMEOUT) return done(pad([code, 'TIDAK DITEMUKAN']));\n" +
+            "setTimeout(step, POLL);\n" +
+            "}\n" +
+            "var fab, panel, ta, status, wrap, bStart, bStop;\n" +
+            "function el(t, s, x) { var e = document.createElement(t); if (s) e.style.cssText = s; if (x != null) e.textContent = x; return e; }\n" +
+            "function mk(label, color, fn) {\n" +
+            "var b = el('button', 'font-size:1em;padding:.6em .9em;margin:.2em;border:0;border-radius:.4em;color:#fff;background:' + color, label);\n" +
+            "b.onclick = fn; return b;\n" +
+            "}\n" +
+            "function tsv() { return [st.heads.join('\\t')].concat(st.rows.map(function (r) { return r.join('\\t'); })).join('\\n'); }\n" +
+            "function csv() {\n" +
+            "function q(v) { return '\"' + String(v).replace(/\"/g, '\"\"') + '\"'; }\n" +
+            "return [st.heads].concat(st.rows).map(function (r) { return r.map(q).join(','); }).join('\\r\\n');\n" +
+            "}\n" +
+            "function copyTxt() {\n" +
+            "var x = el('textarea', 'position:fixed;opacity:0'); x.value = tsv(); document.body.appendChild(x); x.select();\n" +
+            "var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} x.remove();\n" +
+            "render(ok ? 'Tersalin ke clipboard' : 'Gagal menyalin');\n" +
+            "}\n" +
+            "function saveCsv() {\n" +
+            "if (!st.rows.length) return render('Belum ada hasil.');\n" +
+            "if (B && B.saveExport) B.saveExport('csv', csv(), st.rows.length); else render('Simpan CSV tidak tersedia.');\n" +
+            "}\n" +
+            "function openP() { panel.style.display = 'block'; fab.style.display = 'none'; render(); }\n" +
+            "function closeP() { panel.style.display = 'none'; }\n" +
+            "function start() {\n" +
+            "var c = []; ta.value.split(/[\\s,;]+/).forEach(function (s) { if (s && c.indexOf(s) < 0) c.push(s); });\n" +
+            "if (!c.length) return render('Masukkan kode produk dulu.');\n" +
+            "if (!findInput()) return render('Buka menu Stock Enquiry dulu.');\n" +
+            "st.codes = c; st.i = 0; st.rows = []; st.running = true; st.phase = 'fill'; st.t0 = 0; save(); render(); step();\n" +
+            "}\n" +
+            "function render(msg) {\n" +
+            "if (!panel) return;\n" +
+            "bStart.disabled = st.running; bStop.style.display = st.running ? '' : 'none';\n" +
+            "status.textContent = msg || (st.running ? 'Mencari ' + Math.min(st.i + 1, st.codes.length) + ' / ' + st.codes.length + ' ...' : (st.rows.length ? st.rows.length + ' hasil' : ''));\n" +
+            "wrap.innerHTML = '';\n" +
+            "if (!st.rows.length) return;\n" +
+            "var bi = -1; st.heads.forEach(function (h, k) { if (/balance/i.test(h)) bi = k; });\n" +
+            "var tb = el('table', 'border-collapse:collapse;width:100%'), tr = el('tr');\n" +
+            "st.heads.forEach(function (h) { tr.appendChild(el('th', 'border:1px solid #ccc;padding:.3em;background:#eee;white-space:nowrap;text-align:left', h)); });\n" +
+            "tb.appendChild(tr);\n" +
+            "st.rows.forEach(function (r) {\n" +
+            "var row = el('tr', r[1] === 'TIDAK DITEMUKAN' ? 'background:#fff3e0' : '');\n" +
+            "r.forEach(function (v, k) {\n" +
+            "var s = 'border:1px solid #ccc;padding:.3em;white-space:nowrap';\n" +
+            "if (k === bi && v !== '' && parseFloat(String(v).replace(/,/g, '')) <= 0) s += ';color:#c62828;font-weight:bold';\n" +
+            "row.appendChild(el('td', s, v));\n" +
+            "});\n" +
+            "tb.appendChild(row);\n" +
+            "});\n" +
+            "wrap.appendChild(tb);\n" +
+            "}\n" +
+            "function build() {\n" +
+            "fab = mk('\\uD83D\\uDD0E Cari Banyak', '#8B4C08', openP);\n" +
+            "fab.style.cssText += ';position:fixed;right:3vw;bottom:3vw;z-index:2147483000;font-size:3.4vw;display:none;box-shadow:0 2px 8px rgba(0,0,0,.4)';\n" +
+            "panel = el('div', 'display:none;position:fixed;left:0;top:0;width:100%;height:100%;box-sizing:border-box;overflow:auto;background:#fff;color:#222;z-index:2147483001;padding:2vw;font:3.4vw/1.35 sans-serif');\n" +
+            "var hd = el('div', 'display:flex;justify-content:space-between;align-items:center;font-weight:bold;font-size:1.2em;margin-bottom:.4em');\n" +
+            "hd.appendChild(el('span', '', 'Cari Banyak - Stock Enquiry')); hd.appendChild(mk('X', '#777', closeP));\n" +
+            "ta = el('textarea', 'width:100%;box-sizing:border-box;height:9em;font-size:1em;padding:.4em;border:1px solid #999');\n" +
+            "ta.placeholder = 'Tempel kode produk, satu per baris (boleh dipisah koma/spasi)';\n" +
+            "ta.value = st.draft || ''; ta.oninput = function () { st.draft = ta.value; save(); };\n" +
+            "var r1 = el('div', 'margin:.3em 0');\n" +
+            "bStart = mk('\\u25B6 Mulai Cari', '#2e7d32', start);\n" +
+            "bStop = mk('\\u25A0 Stop', '#c62828', function () { stop('Dihentikan'); });\n" +
+            "r1.appendChild(bStart); r1.appendChild(bStop);\n" +
+            "status = el('div', 'margin:.3em 0;font-weight:bold');\n" +
+            "wrap = el('div', 'overflow-x:auto');\n" +
+            "var r2 = el('div', 'margin:.5em 0');\n" +
+            "r2.appendChild(mk('Salin', '#555', copyTxt));\n" +
+            "r2.appendChild(mk('Simpan CSV', '#555', saveCsv));\n" +
+            "r2.appendChild(mk('Hapus hasil', '#555', function () { st.rows = []; st.codes = []; st.i = 0; save(); render(); }));\n" +
+            "[hd, ta, r1, status, wrap, r2].forEach(function (x) { panel.appendChild(x); });\n" +
+            "document.body.appendChild(fab); document.body.appendChild(panel);\n" +
+            "setInterval(function () { fab.style.display = (panel.style.display !== 'block' && findInput()) ? '' : 'none'; }, 1500);\n" +
+            "if (st.running) { openP(); step(); } else render();\n" +
+            "}\n" +
+            "build();\n" +
+            "})();\n";
+
     static final String TABLE_CORE_JS =
             "function clean(s){return (s||'').replace(/\\u00a0/g,' ').replace(/\\r?\\n|\\r/g,' ').replace(/\\s+/g,' ').trim();}" +
             "function isVisible(el){" +
@@ -841,6 +1001,7 @@ public class MainActivity extends Activity {
                 pageLoaded = true;
                 tryHideSplash();
                 handleLoginPage(view, url);
+                view.evaluateJavascript(MULTI_SEARCH_JS, null);
                 if (desktop) {
                     view.evaluateJavascript(
                             "(function(){var m=document.querySelector('meta[name=viewport]');" +
