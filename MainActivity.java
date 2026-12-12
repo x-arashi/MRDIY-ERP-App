@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
             "var st = (function () { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } })() ||\n" +
             "{ codes: [], i: 0, rows: [], heads: HEADS, running: false, phase: 'fill', pre: '', t0: 0, ts: 0, draft: '' };\n" +
             "if (st.running && Date.now() - st.ts > 60000) st.running = false;\n" +
+            "var fresh = st.running && st.phase === 'wait', freshT = Date.now();\n" +
             "function save() { st.ts = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }\n" +
             "function txt(e) { return (e.textContent || '').replace(/\\s+/g, ' ').trim(); }\n" +
             "function vis(e) { return !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length); }\n" +
@@ -145,15 +146,17 @@ public class MainActivity extends Activity {
             "var c = document.querySelectorAll('th,td'), h = null, i;\n" +
             "for (i = 0; i < c.length; i++) if (/^plu code$/i.test(txt(c[i])) && vis(c[i])) { h = c[i]; break; }\n" +
             "if (!h) return null;\n" +
-            "var hr = h.parentElement, heads = [].map.call(hr.children, txt), n = heads.length;\n" +
+            "var hr = h.parentElement;\n" +
+            "function vc(tr) { return [].filter.call(tr.children, vis); }\n" +
+            "var heads = vc(hr).map(txt), n = heads.length;\n" +
             "var tb = hr.closest('table'), rows = document.querySelectorAll('tr'), seen = false;\n" +
             "for (i = 0; i < rows.length; i++) {\n" +
             "var r = rows[i];\n" +
             "if (r === hr) { seen = true; continue; }\n" +
             "if (!seen || r.querySelector('th')) continue;\n" +
-            "var t = r.children;\n" +
+            "var t = vc(r);\n" +
             "if (t.length < 3 || /no records/i.test(txt(r))) continue;\n" +
-            "if (t.length === n || r.closest('table') === tb) return { heads: heads, vals: [].map.call(t, txt) };\n" +
+            "if (t.length === n || r.closest('table') === tb) return { heads: heads, vals: t.map(txt) };\n" +
             "}\n" +
             "return null;\n" +
             "}\n" +
@@ -163,7 +166,7 @@ public class MainActivity extends Activity {
             "['input', 'change', 'keyup'].forEach(function (t) { inp.dispatchEvent(new Event(t, { bubbles: true })); });\n" +
             "}\n" +
             "function pad(a) { while (a.length < st.heads.length) a.push(''); return a; }\n" +
-            "function done(vals) { st.rows.push(vals); st.i++; st.phase = 'fill'; st.t0 = 0; save(); render(); setTimeout(step, 100); }\n" +
+            "function done(vals) { fresh = false; st.rows.push(vals); st.i++; st.phase = 'fill'; st.t0 = 0; save(); render(); setTimeout(step, 100); }\n" +
             "function stop(msg) { st.running = false; save(); render(msg); }\n" +
             "function step() {\n" +
             "if (!st.running) return;\n" +
@@ -176,17 +179,18 @@ public class MainActivity extends Activity {
             "if (Date.now() - st.t0 > 15000) return stop('Kolom Product Code / tombol Search tidak ketemu. Buka menu Stock Enquiry dulu.');\n" +
             "return setTimeout(step, 500);\n" +
             "}\n" +
+            "fresh = false;\n" +
             "var p = readRes(); st.pre = p ? p.vals.join('|') : '';\n" +
             "st.phase = 'wait'; st.t0 = Date.now(); save();\n" +
             "setVal(inp, code); btn.click(); render();\n" +
             "return setTimeout(step, POLL);\n" +
             "}\n" +
             "var r = readRes();\n" +
-            "if (r && (norm(r.vals[0]) === norm(code) || r.vals.join('|') !== st.pre)) {\n" +
+            "if (r && (fresh || norm(r.vals[0]) === norm(code) || r.vals.join('|') !== st.pre)) {\n" +
             "if (r.heads.length) st.heads = r.heads;\n" +
             "return done(pad(r.vals));\n" +
             "}\n" +
-            "if (Date.now() - st.t0 > TIMEOUT) return done(pad([code, 'TIDAK DITEMUKAN']));\n" +
+            "if (Date.now() - st.t0 > TIMEOUT || (fresh && Date.now() - freshT > 2500)) return done(pad([code, 'TIDAK DITEMUKAN']));\n" +
             "setTimeout(step, POLL);\n" +
             "}\n" +
             "var fab, panel, ta, status, wrap, bStart, bStop;\n" +
@@ -215,7 +219,7 @@ public class MainActivity extends Activity {
             "var c = []; ta.value.split(/[\\s,;]+/).forEach(function (s) { if (s && c.indexOf(s) < 0) c.push(s); });\n" +
             "if (!c.length) return render('Masukkan kode produk dulu.');\n" +
             "if (!findInput()) return render('Buka menu Stock Enquiry dulu.');\n" +
-            "st.codes = c; st.i = 0; st.rows = []; st.running = true; st.phase = 'fill'; st.t0 = 0; save(); render(); step();\n" +
+            "st.heads = HEADS.slice(); st.codes = c; st.i = 0; st.rows = []; st.running = true; st.phase = 'fill'; st.t0 = 0; save(); render(); step();\n" +
             "}\n" +
             "function render(msg) {\n" +
             "if (!panel) return;\n" +
