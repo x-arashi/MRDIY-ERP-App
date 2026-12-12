@@ -161,9 +161,17 @@ public class MainActivity extends Activity {
             "return null;\n" +
             "}\n" +
             "function setVal(inp, v) {\n" +
+            "var old = inp.getAttribute('inputmode');\n" +
+            "inp.setAttribute('inputmode', 'none');\n" +
+            "try { inp.focus(); inp.select(); document.execCommand('insertText', false, v); } catch (e) {}\n" +
+            "if (inp.value !== v) {\n" +
             "var d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');\n" +
             "d.set.call(inp, v);\n" +
-            "['input', 'change', 'keyup'].forEach(function (t) { inp.dispatchEvent(new Event(t, { bubbles: true })); });\n" +
+            "['input', 'keyup'].forEach(function (t) { inp.dispatchEvent(new Event(t, { bubbles: true })); });\n" +
+            "}\n" +
+            "inp.dispatchEvent(new Event('change', { bubbles: true }));\n" +
+            "inp.blur();\n" +
+            "if (old === null) inp.removeAttribute('inputmode'); else inp.setAttribute('inputmode', old);\n" +
             "}\n" +
             "function pad(a) { while (a.length < st.heads.length) a.push(''); return a; }\n" +
             "function done(vals) { fresh = false; st.rows.push(vals); st.i++; st.phase = 'fill'; st.t0 = 0; save(); render(); setTimeout(step, 100); }\n" +
@@ -182,11 +190,14 @@ public class MainActivity extends Activity {
             "fresh = false;\n" +
             "var p = readRes(); st.pre = p ? p.vals.join('|') : '';\n" +
             "st.phase = 'wait'; st.t0 = Date.now(); save();\n" +
-            "setVal(inp, code); btn.click(); render();\n" +
-            "return setTimeout(step, POLL);\n" +
+            "setVal(inp, code);\n" +
+            "return setTimeout(function () {\n" +
+            "if (inp.value !== code) setVal(inp, code);\n" +
+            "btn.click(); render(); setTimeout(step, POLL);\n" +
+            "}, 300);\n" +
             "}\n" +
             "var r = readRes();\n" +
-            "if (r && (fresh || norm(r.vals[0]) === norm(code) || r.vals.join('|') !== st.pre)) {\n" +
+            "if (r && (norm(r.vals[0]) === norm(code) || r.vals.join('|') !== st.pre)) {\n" +
             "if (r.heads.length) st.heads = r.heads;\n" +
             "return done(pad(r.vals));\n" +
             "}\n" +
@@ -212,6 +223,29 @@ public class MainActivity extends Activity {
             "function saveCsv() {\n" +
             "if (!st.rows.length) return render('Belum ada hasil.');\n" +
             "if (B && B.saveExport) B.saveExport('csv', csv(), st.rows.length); else render('Simpan CSV tidak tersedia.');\n" +
+            "}\n" +
+            "function parseCsv(text) {\n" +
+            "text = text.replace(/^\\uFEFF/, '');\n" +
+            "var lines = text.split(/\\r?\\n/).filter(function (l) { return l.trim(); });\n" +
+            "if (!lines.length) return [];\n" +
+            "var d = [';', '\\t', ','].filter(function (x) { return lines[0].indexOf(x) >= 0; })[0] || ',';\n" +
+            "function cells(l) { return l.split(d).map(function (c) { return c.replace(/^\\s*\"|\"\\s*$/g, '').trim(); }); }\n" +
+            "var first = cells(lines[0]), idx = 0, from = 0, k;\n" +
+            "for (k = 0; k < first.length; k++) if (/plu|sku|kode|code|barcode|product/i.test(first[k])) { idx = k; from = 1; break; }\n" +
+            "if (!from && first[0] && !/\\d/.test(first[0])) from = 1;\n" +
+            "return lines.slice(from).map(function (l) { return cells(l)[idx]; }).filter(Boolean);\n" +
+            "}\n" +
+            "function loadFile(f) {\n" +
+            "if (!f) return;\n" +
+            "var rd = new FileReader();\n" +
+            "rd.onload = function () {\n" +
+            "var c = parseCsv(String(rd.result || ''));\n" +
+            "if (!c.length) return render('Tidak ada kode di file itu.');\n" +
+            "ta.value = (ta.value.trim() ? ta.value.trim() + '\\n' : '') + c.join('\\n') + '\\n';\n" +
+            "st.draft = ta.value; save(); render(c.length + ' kode dimuat dari ' + f.name);\n" +
+            "};\n" +
+            "rd.onerror = function () { render('Gagal membaca file.'); };\n" +
+            "rd.readAsText(f);\n" +
             "}\n" +
             "function openP() { panel.style.display = 'block'; fab.style.display = 'none'; render(); }\n" +
             "function closeP() { panel.style.display = 'none'; }\n" +
@@ -254,7 +288,10 @@ public class MainActivity extends Activity {
             "var r1 = el('div', 'margin:.3em 0');\n" +
             "bStart = mk('\\u25B6 Mulai Cari', '#2e7d32', start);\n" +
             "bStop = mk('\\u25A0 Stop', '#c62828', function () { stop('Dihentikan'); });\n" +
-            "r1.appendChild(bStart); r1.appendChild(bStop);\n" +
+            "var fi = el('input', 'display:none'); fi.type = 'file'; fi.accept = '.csv,.txt,text/csv,text/plain';\n" +
+            "fi.onchange = function () { loadFile(fi.files && fi.files[0]); fi.value = ''; };\n" +
+            "r1.appendChild(mk('\\uD83D\\uDCC2 Upload CSV', '#1565c0', function () { fi.click(); }));\n" +
+            "r1.appendChild(fi); r1.appendChild(bStart); r1.appendChild(bStop);\n" +
             "status = el('div', 'margin:.3em 0;font-weight:bold');\n" +
             "wrap = el('div', 'overflow-x:auto');\n" +
             "var r2 = el('div', 'margin:.5em 0');\n" +
@@ -1564,4 +1601,4 @@ public class MainActivity extends Activity {
             });
         }
     }
-}
+    }
